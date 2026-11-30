@@ -32,7 +32,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 
-BOT_TOKEN = os.getenv("9105023419:AAFrzTROsfiFBQsW-_OzGo5tlDJ4CGibtxo", "").strip()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_LOGIN = os.getenv("OWNER_LOGIN", "shaxri17").strip()
 OWNER_PASSWORD = os.getenv("OWNER_PASSWORD", "shaxri17").strip()
 DB_PATH = os.getenv("DB_PATH", "ads_platform.db").strip()
