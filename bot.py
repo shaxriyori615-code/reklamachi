@@ -40,7 +40,7 @@ logging.basicConfig(
 )
 
 # Token FAQAT muhit o'zgaruvchisidan olinadi (Render -> Environment -> BOT_TOKEN)
-BOT_TOKEN = os.getenv("9105023419:AAEf5K3GpYqOIK4jFx7gQ7MjsVScsgOaeo4", "").strip()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_LOGIN = os.getenv("OWNER_LOGIN", "shaxri17").strip()
 OWNER_PASSWORD = os.getenv("OWNER_PASSWORD", "shaxri17").strip()
 DB_PATH = os.getenv("DB_PATH", "ads_platform.db").strip()
