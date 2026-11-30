@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import aiosqlite
+from aiohttp import web
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -23,16 +24,23 @@ from aiogram.types import (
     KeyboardButton,
     Message,
     ReplyKeyboardMarkup,
+    User,
 )
-from dotenv import load_dotenv
 
-load_dotenv()
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+# Token FAQAT muhit o'zgaruvchisidan olinadi (Render -> Environment -> BOT_TOKEN)
+BOT_TOKEN = os.getenv("9105023419:AAEf5K3GpYqOIK4jFx7gQ7MjsVScsgOaeo4", "").strip()
 OWNER_LOGIN = os.getenv("OWNER_LOGIN", "shaxri17").strip()
 OWNER_PASSWORD = os.getenv("OWNER_PASSWORD", "shaxri17").strip()
 DB_PATH = os.getenv("DB_PATH", "ads_platform.db").strip()
@@ -573,11 +581,9 @@ async def cmd_restart(message: Message, state: FSMContext) -> None:
 
 
 # ==================== TARIFLAR VA TO‘LOV (@pomirot) ====================
-@router.message(Command("tariffs"))
-@router.message(F.text == "💎 Tariflar")
-async def cmd_tariffs(message: Message) -> None:
-    user_id = message.from_user.id if message.from_user else 0
-    username = message.from_user.username if message.from_user else None
+async def send_tariffs(message: Message, user: User | None) -> None:
+    user_id = user.id if user else 0
+    username = user.username if user else None
     await register_user(user_id, username)
     allowed, status_label = await has_active_access(user_id)
 
@@ -608,6 +614,12 @@ async def cmd_tariffs(message: Message) -> None:
         f"💳 To‘lov qilgach <b>{PAYMENT_CONTACT}</b> ga yozing — Owner sizning username/ID orqali tarifni faollashtiradi."
     )
     await message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows))
+
+
+@router.message(Command("tariffs"))
+@router.message(F.text == "💎 Tariflar")
+async def cmd_tariffs(message: Message) -> None:
+    await send_tariffs(message, message.from_user)
 
 
 @router.callback_query(F.data.startswith("pick_tariff:"))
@@ -664,7 +676,7 @@ async def on_pick_tariff(callback: CallbackQuery) -> None:
 @router.callback_query(F.data == "back_tariffs")
 async def on_back_tariffs(callback: CallbackQuery) -> None:
     await callback.answer()
-    await cmd_tariffs(callback.message)
+    await send_tariffs(callback.message, callback.from_user)
 
 
 # ==================== REKLAMA YARATISH (/ad) ====================
@@ -767,7 +779,7 @@ async def receive_button_pair(message: Message, state: FSMContext) -> None:
     btn_text, btn_url = [part.strip() for part in raw.split(" - ", 1)]
     if not btn_text or not btn_url.startswith(("http://", "https://", "tg://")):
         await message.answer(
-            "⚠️ Tugma matni va to‘g‘ri havola (<code>https://...</code> yoki <code>t.me/...</code>) kiriting."
+            "⚠️ Tugma matni va to‘g‘ri havola (<code>https://...</code>) kiriting."
         )
         return
 
@@ -972,7 +984,10 @@ async def run_template_cb(callback: CallbackQuery, bot: Bot) -> None:
     tpl_id = int(callback.data.split(":", 1)[1])
     await callback.answer("Shablon yuborilmoqda...")
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT payload_json FROM templates WHERE id = ?", (tpl_id,)) as cur:
+        async with db.execute(
+            "SELECT payload_json FROM templates WHERE id = ? AND user_id = ?",
+            (tpl_id, user_id),
+        ) as cur:
             row = await cur.fetchone()
     if not row:
         await callback.message.answer("⚠️ Shablon topilmadi.")
@@ -1040,7 +1055,7 @@ async def open_admin_panel(message: Message, bot: Bot) -> None:
     await message.answer(text)
 
 
-# ==================== OWNER PANEL (LOGIN: shaxri17, PAROL: shaxri17) ====================
+# ==================== OWNER PANEL ====================
 def owner_panel_text(
     anti_flood: str,
     auto_del: str,
@@ -1285,7 +1300,7 @@ async def cmd_settariff_text(message: Message, state: FSMContext) -> None:
         cur = await db.execute("UPDATE tariffs SET description = ? WHERE code = ?", (desc, code))
         await db.commit()
     if cur.rowcount == 0:
-        await message.answer("⚠️ Bunday tarif kodi topilmadi (`start`, `pro`, `vip`).")
+        await message.answer("⚠️ Bunday tarif kodi topilmadi (<code>start</code>, <code>pro</code>, <code>vip</code>).")
         return
     await message.answer(f"✅ <code>{html.escape(code)}</code> tarif matni yangilandi!")
 
@@ -1325,7 +1340,7 @@ async def cmd_settariff_photo(message: Message, state: FSMContext) -> None:
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT 1 FROM tariffs WHERE code = ?", (code,)) as cur:
             if not await cur.fetchone():
-                await message.answer("⚠️ Bunday tarif kodi topilmadi (`start`, `pro`, `vip`).")
+                await message.answer("⚠️ Bunday tarif kodi topilmadi (<code>start</code>, <code>pro</code>, <code>vip</code>).")
                 return
     await state.set_state(OwnerSettings.waiting_tariff_photo_code)
     await state.update_data(target_tariff_code=code)
@@ -1506,9 +1521,28 @@ async def scheduler_worker(bot: Bot) -> None:
                         )
                     await db.commit()
         except Exception as exc:
-            await log_signal("SCHEDULER_ERR", str(exc))
+            logging.exception("Scheduler xatosi")
+            try:
+                await log_signal("SCHEDULER_ERR", str(exc))
+            except Exception:
+                pass
 
         await asyncio.sleep(20)
+
+
+# ==================== RENDER UCHUN VEB-SERVER (Free Web Service) ====================
+async def start_web_server() -> None:
+    async def health(request: web.Request) -> web.Response:
+        return web.Response(text="OK")
+
+    app = web.Application()
+    app.router.add_get("/", health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.getenv("PORT", "10000"))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    logging.info("Veb-server %s portda ishga tushdi", port)
 
 
 # ==================== ISHGA TUSHIRISH ====================
@@ -1517,6 +1551,8 @@ async def main() -> None:
         raise RuntimeError("BOT_TOKEN muhit o‘zgaruvchisida (Environment Variables) ko‘rsatilmagan!")
 
     await init_db()
+    await start_web_server()
+
     bot = Bot(
         token=BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
@@ -1524,9 +1560,14 @@ async def main() -> None:
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
 
-    asyncio.create_task(scheduler_worker(bot))
+    await bot.delete_webhook(drop_pending_updates=True)
+    scheduler_task = asyncio.create_task(scheduler_worker(bot))
     await log_signal("BOOT", "Bot ishga tushdi")
-    await dp.start_polling(bot)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        scheduler_task.cancel()
+        await bot.session.close()
 
 
 if __name__ == "__main__":
